@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-hours-v5";
+const RELAY_APP_VERSION = "20261225-media-v6";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -185,7 +185,7 @@ function scheduledVoices(hour) {
   if (hour < 12) return ["morning-en-ar", "inshallah"];
   if (hour < 18) return ["inshallah"];
   if (hour === 18) return ["corniche", "city"];
-  if (hour < 22) return ["city", "inshallah"];
+  if (hour < 21) return ["city", "inshallah"];
   return ["night", "quiet", "inshallah"];
 }
 
@@ -865,7 +865,7 @@ function prepareScene() {
       }
     };
     image.decoding = "async";
-    image.src = "/media/skyline-" + (index + 1) + ".jpg";
+    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-media-v6";
     sceneImage = image;
     image.decode?.().catch(() => {});
   }
