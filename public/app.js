@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-scenes-v1";
+const RELAY_APP_VERSION = "20261225-scenes-v2";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -786,6 +786,7 @@ const readyScenes = [
 ];
 let sceneImage;
 let sceneIndex = -1;
+let sceneTimer;
 
 function sceneForHour(hour) {
   for (let i = readyScenes.length - 1; i >= 0; i--) {
@@ -795,11 +796,25 @@ function sceneForHour(hour) {
 }
 
 function prepareScene() {
-  const index = sceneForHour(Number(abuDhabiHour.format(new Date())));
-  if (index !== sceneIndex || sceneImage?.errorAt < Date.now() - 60000) {
+  const now = new Date();
+  const hour = Number(abuDhabiHour.format(now));
+  const index = sceneForHour(hour);
+  if (index !== sceneIndex || !sceneImage) {
+    clearTimeout(sceneTimer);
+    const nextHour = readyScenes[index + 1]?.[0] ?? (hour < 5 ? 5 : 29);
+    const elapsed = now.getTime() % 3600000;
+    sceneTimer = setTimeout(prepareScene, (nextHour - hour) * 3600000 - elapsed);
     sceneIndex = index;
     const image = new Image();
-    image.onerror = () => { image.errorAt = Date.now(); };
+    image.onerror = () => {
+      if (sceneImage === image) {
+        clearTimeout(sceneTimer);
+        sceneTimer = setTimeout(() => {
+          sceneImage = null;
+          prepareScene();
+        }, 60000);
+      }
+    };
     image.src = "/media/skyline-" + (index + 1) + ".jpg";
     sceneImage = image;
   }
@@ -809,12 +824,17 @@ function displayScene() {
   prepareScene();
   const loaded = sceneImage.complete && sceneImage.naturalWidth > 0;
   readyAlert.classList.toggle("has-scene", loaded);
-  readyAlert.style.backgroundImage = loaded ? 'url("' + sceneImage.src + '")' : "";
+  readyAlert.querySelector(".ready-scene")?.remove();
+  if (loaded) {
+    sceneImage.alt = "";
+    sceneImage.className = "ready-scene";
+    readyAlert.prepend(sceneImage);
+  }
   document.querySelector("#ready-location span").textContent = readyScenes[sceneIndex][1];
 }
 
 prepareScene();
-setInterval(prepareScene, 60000);
+
 
 async function showNextReadyAlert() {
   if (
@@ -845,6 +865,8 @@ async function showNextReadyAlert() {
     readyAlert.classList.remove("is-visible");
     window.setTimeout(() => {
       readyAlert.setAttribute("aria-hidden", "true");
+      readyAlert.querySelector(".ready-scene")?.remove();
+      readyAlert.classList.remove("has-scene");
       readyAlertState.active = false;
       showNextReadyAlert();
     }, READY_ALERT_FADE_MS);
