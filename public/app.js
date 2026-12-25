@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-audio-v3";
+const RELAY_APP_VERSION = "20261225-price-v4";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -1012,7 +1012,7 @@ function makeEntryNode(entry, isNew, pulseReady = false) {
   fillCell(node, ".entry-time", displayTime(entry.timestamp));
   fillScrollingCell(node, ".employee-cell", entry.employee);
   fillScrollingCell(node, ".service-cell", entry.service);
-  fillCell(node, ".price-value", entry.price);
+  updatePrice(node, entry.price);
 
   const ready = entryIsReady(entry);
   const statusCell = node.querySelector(".status-cell");
@@ -1034,7 +1034,7 @@ function makeEntryNode(entry, isNew, pulseReady = false) {
     `${companyService ? "Abu Dhabi commercial" : displayedPlateStyle === "dubai" ? "Dubai" : "Abu Dhabi"} plate ${plate.code} ${plate.number}`,
   );
 
-  node.querySelector(".price-cell").dataset.free = String(entry.price).toLowerCase() === "free";
+
   return node;
 }
 
@@ -1054,13 +1054,45 @@ function makePlaceholderNode(index) {
   return node;
 }
 
+function updatePrice(node, price) {
+  const value = String(price ?? "").trim() || "-";
+  const label = node.querySelector(".price-value");
+  if (label.textContent === value) return;
+  label.textContent = value;
+  node.querySelector(".price-cell").dataset.free = String(value.toLowerCase() === "free");
+}
+
+function sameRowExceptPrice(previous, next) {
+  return previous.id === next.id &&
+    previous.timestamp === next.timestamp &&
+    previous.employee === next.employee &&
+    previous.service === next.service &&
+    previous.licensePlate === next.licensePlate &&
+    previous.company === next.company &&
+    entryIsReady(previous) === entryIsReady(next);
+}
+
 function render(nextEntries, newEntryId = "", readyPulseIds = new Set()) {
+  const previousEntries = entries;
+  trackedEntries = nextEntries.slice(0, TRACKED_ENTRY_LIMIT);
+  entries = trackedEntries.slice(0, DISPLAY_ENTRY_LIMIT);
+
+  // Preserve running row animations and scrolling text during price checks.
+  if (!newEntryId && !readyPulseIds.size &&
+      entriesElement.children.length === DISPLAY_ENTRY_LIMIT &&
+      previousEntries.length === entries.length &&
+      entries.every((entry, index) => sameRowExceptPrice(previousEntries[index], entry))) {
+    entries.forEach((entry, index) => {
+      if (entry.price !== previousEntries[index].price) {
+        updatePrice(entriesElement.children[index], entry.price);
+      }
+    });
+    return;
+  }
+
   const previousPositions = new Map(
     Array.from(entriesElement.children).map((node) => [node.dataset.id, node.getBoundingClientRect()]),
   );
-
-  trackedEntries = nextEntries.slice(0, TRACKED_ENTRY_LIMIT);
-  entries = trackedEntries.slice(0, DISPLAY_ENTRY_LIMIT);
   const fragment = document.createDocumentFragment();
   entries.forEach((entry) => {
     fragment.append(
