@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-cycle-v8";
+const RELAY_APP_VERSION = "20261225-pair-v9";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -252,7 +252,8 @@ function nextReadyPlayer(players) {
     const voices = prepareTimedVoices();
     if (voices.length) {
       const voice = timedPlayers.get(voices[timedVoiceIndex % voices.length]);
-      if (!voice.player.error) {
+      const matchesScene = voices[timedVoiceIndex % voices.length] !== "corniche" || readyAlert.dataset.corniche === "true";
+      if (matchesScene && !voice.player.error) {
         timedVoiceIndex++;
         normalCount = 0;
         saveRotation();
@@ -890,7 +891,7 @@ function prepareScene() {
       }
     };
     image.decoding = "async";
-    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-cycle-v8";
+    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-pair-v9";
     sceneImage = image;
     image.decode?.().catch(() => {});
   }
@@ -900,6 +901,7 @@ function displayScene() {
   prepareScene();
   const loaded = !!sceneImage && sceneImage.complete && sceneImage.naturalWidth > 0;
   readyAlert.classList.toggle("has-scene", loaded);
+  readyAlert.dataset.corniche = String(loaded && sceneIndex === 4);
   readyAlert.querySelector(".ready-scene")?.remove();
   if (loaded) {
     sceneImage.alt = "";
