@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-price-v4";
+const RELAY_APP_VERSION = "20261225-hours-v5";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -181,8 +181,8 @@ const abuDhabiHour = new Intl.DateTimeFormat("en-GB", {
 });
 
 function scheduledVoices(hour) {
-  if (hour >= 5 && hour < 12) return ["morning-en-ar", "inshallah"];
-  if (hour < 5) return ["quiet", "night", "inshallah"];
+  if (hour < 8) return [];
+  if (hour < 12) return ["morning-en-ar", "inshallah"];
   if (hour < 18) return ["inshallah"];
   if (hour === 18) return ["corniche", "city"];
   if (hour < 22) return ["city", "inshallah"];
@@ -230,8 +230,12 @@ function nextReadyPlayer(players) {
   useTimedVoice = !useTimedVoice;
   if (useTimedVoice) {
     const voices = prepareTimedVoices();
-    const voice = timedPlayers.get(voices[timedVoiceIndex++ % voices.length]);
-    if (!voice.player.error) return voice;
+    if (voices.length) {
+      const voice = timedPlayers.get(voices[timedVoiceIndex++ % voices.length]);
+      if (!voice.player.error) return voice;
+    } else {
+      useTimedVoice = false;
+    }
   }
   const player = players[readySequenceIndex];
   readySequenceIndex = (readySequenceIndex + 1) % players.length;
@@ -817,9 +821,9 @@ function queueReadyAlert(entry, suppressChime = false) {
 }
 
 const readyScenes = [
-  [5, "Eastern Mangroves · Abu Dhabi"],
-  [7, "Al Bahr Towers · Al Saada Street"],
-  [9, "Louvre Abu Dhabi · Saadiyat Island"],
+  [8, "Eastern Mangroves · Abu Dhabi"],
+  [9, "Al Bahr Towers · Al Saada Street"],
+  [10, "Louvre Abu Dhabi · Saadiyat Island"],
   [16, "Zayed National Museum · Saadiyat Cultural District"],
   [18, "Etihad Towers · West Corniche"],
   [19, "Capital Gate · Al Rawdah"],
@@ -833,7 +837,7 @@ function sceneForHour(hour) {
   for (let i = readyScenes.length - 1; i >= 0; i--) {
     if (hour >= readyScenes[i][0]) return i;
   }
-  return readyScenes.length - 1;
+  return -1;
 }
 
 function prepareScene() {
@@ -842,10 +846,14 @@ function prepareScene() {
   const index = sceneForHour(hour);
   if (index !== sceneIndex || !sceneImage) {
     clearTimeout(sceneTimer);
-    const nextHour = readyScenes[index + 1]?.[0] ?? (hour < 5 ? 5 : 29);
+    const nextHour = readyScenes[index + 1]?.[0] ?? 24;
     const elapsed = now.getTime() % 3600000;
     sceneTimer = setTimeout(prepareScene, (nextHour - hour) * 3600000 - elapsed);
     sceneIndex = index;
+    if (index < 0) {
+      sceneImage = null;
+      return;
+    }
     const image = new Image();
     image.onerror = () => {
       if (sceneImage === image) {
@@ -865,7 +873,7 @@ function prepareScene() {
 
 function displayScene() {
   prepareScene();
-  const loaded = sceneImage.complete && sceneImage.naturalWidth > 0;
+  const loaded = !!sceneImage && sceneImage.complete && sceneImage.naturalWidth > 0;
   readyAlert.classList.toggle("has-scene", loaded);
   readyAlert.querySelector(".ready-scene")?.remove();
   if (loaded) {
@@ -873,7 +881,7 @@ function displayScene() {
     sceneImage.className = "ready-scene";
     readyAlert.prepend(sceneImage);
   }
-  document.querySelector("#ready-location span").textContent = readyScenes[sceneIndex][1];
+  document.querySelector("#ready-location span").textContent = readyScenes[sceneIndex]?.[1] ?? "";
 }
 
 prepareScene();
