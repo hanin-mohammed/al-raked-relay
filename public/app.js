@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-scenes-v7";
+const RELAY_APP_VERSION = "20261225-cycle-v8";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -175,7 +175,28 @@ let activeReadyChimeSource = null;
 let readySequencePlayers = null;
 let readySequenceIndex = 0;
 let timedVoiceIndex = 0;
-let useTimedVoice = false;
+const NORMALS_PER_SPECIAL = 5;
+const ROTATION_KEY = "relay-ready-rotation-v1";
+let normalCount = 0;
+try {
+  const saved = JSON.parse(localStorage.getItem(ROTATION_KEY));
+  if (saved && [saved.normalCount, saved.readySequenceIndex, saved.timedVoiceIndex]
+    .every(value => Number.isSafeInteger(value) && value >= 0)) {
+    normalCount = Math.min(saved.normalCount, NORMALS_PER_SPECIAL);
+    readySequenceIndex = saved.readySequenceIndex % READY_SEQUENCE_SRCS.length;
+    timedVoiceIndex = saved.timedVoiceIndex;
+  }
+} catch {
+  // The TV can still rotate in memory when storage is unavailable.
+}
+
+function saveRotation() {
+  try {
+    localStorage.setItem(ROTATION_KEY, JSON.stringify({ normalCount, readySequenceIndex, timedVoiceIndex }));
+  } catch {
+    // Storage failures must never interrupt an announcement.
+  }
+}
 const abuDhabiHour = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Dubai", hour: "2-digit", hourCycle: "h23",
 });
@@ -227,18 +248,22 @@ function prepareTimedVoices() {
 }
 
 function nextReadyPlayer(players) {
-  useTimedVoice = !useTimedVoice;
-  if (useTimedVoice) {
+  if (normalCount >= NORMALS_PER_SPECIAL) {
     const voices = prepareTimedVoices();
     if (voices.length) {
-      const voice = timedPlayers.get(voices[timedVoiceIndex++ % voices.length]);
-      if (!voice.player.error) return voice;
-    } else {
-      useTimedVoice = false;
+      const voice = timedPlayers.get(voices[timedVoiceIndex % voices.length]);
+      if (!voice.player.error) {
+        timedVoiceIndex++;
+        normalCount = 0;
+        saveRotation();
+        return voice;
+      }
     }
   }
   const player = players[readySequenceIndex];
   readySequenceIndex = (readySequenceIndex + 1) % players.length;
+  normalCount = Math.min(normalCount + 1, NORMALS_PER_SPECIAL);
+  saveRotation();
   return player;
 }
 
@@ -865,7 +890,7 @@ function prepareScene() {
       }
     };
     image.decoding = "async";
-    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-scenes-v7";
+    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-cycle-v8";
     sceneImage = image;
     image.decode?.().catch(() => {});
   }
