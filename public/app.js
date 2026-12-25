@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-scenes-v2";
+const RELAY_APP_VERSION = "20261225-audio-v3";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -191,23 +191,53 @@ function scheduledVoices(hour) {
 
 const timedPlayers = new Map();
 
+// Keep the complete announcement local before the TV begins playback.
+function prepareVoice(url) {
+  const player = new Audio();
+  player.preload = "auto";
+  player.volume = MASTER_AUDIO_VOLUME;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  const loaded = fetch(url, { signal: controller.signal, cache: "force-cache" })
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Voice HTTP " + response.status);
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("Empty voice file");
+      player.src = URL.createObjectURL(blob);
+      player.load();
+      return true;
+    })
+    .catch((error) => {
+      console.warn("Relay voice preload failed", url, error);
+      player.src = url;
+      return false;
+    })
+    .finally(() => clearTimeout(timer));
+  return { player, loaded };
+}
+
+function prepareTimedVoices() {
+  const voices = scheduledVoices(Number(abuDhabiHour.format(new Date())));
+  for (const name of voices) {
+    if (!timedPlayers.has(name)) {
+      timedPlayers.set(name, prepareVoice("/media/ready-" + name + ".mp3"));
+    }
+  }
+  return voices;
+}
+
 function nextReadyPlayer(players) {
   useTimedVoice = !useTimedVoice;
   if (useTimedVoice) {
-    const voices = scheduledVoices(Number(abuDhabiHour.format(new Date())));
-    const name = voices[timedVoiceIndex++ % voices.length];
-    if (!timedPlayers.has(name)) {
-      const voice = new Audio("/media/ready-" + name + ".mp3");
-      voice.volume = MASTER_AUDIO_VOLUME;
-      timedPlayers.set(name, voice);
-    }
-    const voice = timedPlayers.get(name);
-    if (!voice.error) return voice;
+    const voices = prepareTimedVoices();
+    const voice = timedPlayers.get(voices[timedVoiceIndex++ % voices.length]);
+    if (!voice.player.error) return voice;
   }
   const player = players[readySequenceIndex];
   readySequenceIndex = (readySequenceIndex + 1) % players.length;
   return player;
 }
+
 let activeReadySequence = null;
 let activeReadySequenceFinish = null;
 let soundPromptTimer = null;
@@ -227,27 +257,37 @@ function ensureReadyChimePlayer() {
 
 function ensureReadySequencePlayers() {
   if (readySequencePlayers) return readySequencePlayers;
-  readySequencePlayers = READY_SEQUENCE_SRCS.map((source) => {
-    const player = new Audio(source);
-    player.preload = "auto";
-    player.volume = MASTER_AUDIO_VOLUME;
-    player.load();
-    return player;
-  });
+  readySequencePlayers = READY_SEQUENCE_SRCS.map(prepareVoice);
   return readySequencePlayers;
 }
 
-function playReadySequence() {
+async function playReadySequence() {
   if (!READY_CHIME_ENABLED || !readyChimeArmed || startupSoundActive) {
     return Promise.resolve(false);
   }
 
   const players = ensureReadySequencePlayers();
-  const player = nextReadyPlayer(players);
+  const selected = nextReadyPlayer(players);
+  let timer;
+  const local = await Promise.race([
+    selected.loaded,
+    new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1500); }),
+  ]);
+  clearTimeout(timer);
+  if (!readyChimeArmed || startupSoundActive) return false;
+  const fallback = players.find(({ player }) => player.src.startsWith("blob:") && !player.error);
+  const player = local && !selected.player.error ? selected.player : fallback?.player;
+  if (!player) {
+    if (!selected.player.src) return false;
+    return playAnnouncement(selected.player);
+  }
+  return playAnnouncement(player);
+}
 
+function playAnnouncement(player) {
   if (activeReadySequenceFinish) activeReadySequenceFinish(false);
   activeReadySequence = player;
-  player.currentTime = 0;
+  if (player.currentTime > 0) player.currentTime = 0;
 
   return new Promise((resolve) => {
     let settled = false;
@@ -388,6 +428,7 @@ function releaseStartupSoundLock() {
   startupSoundWatchdog = null;
   startupSoundActive = false;
   ensureReadyChimePlayer();
+  prepareTimedVoices();
   ensureReadySequencePlayers();
   readyChimeArmed = true;
   showNextReadyAlert();
@@ -815,8 +856,10 @@ function prepareScene() {
         }, 60000);
       }
     };
+    image.decoding = "async";
     image.src = "/media/skyline-" + (index + 1) + ".jpg";
     sceneImage = image;
+    image.decode?.().catch(() => {});
   }
 }
 
