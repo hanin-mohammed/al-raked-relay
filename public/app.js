@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-voices-v2";
+const RELAY_APP_VERSION = "20261225-scenes-v1";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -775,6 +775,47 @@ function queueReadyAlert(entry, suppressChime = false) {
   showNextReadyAlert();
 }
 
+const readyScenes = [
+  [5, "Eastern Mangroves · Abu Dhabi"],
+  [7, "Al Bahr Towers · Al Saada Street"],
+  [9, "Louvre Abu Dhabi · Saadiyat Island"],
+  [16, "Zayed National Museum · Saadiyat Cultural District"],
+  [18, "Etihad Towers · West Corniche"],
+  [19, "Capital Gate · Al Rawdah"],
+  [21, "Sheikh Zayed Grand Mosque · Abu Dhabi"],
+];
+let sceneImage;
+let sceneIndex = -1;
+
+function sceneForHour(hour) {
+  for (let i = readyScenes.length - 1; i >= 0; i--) {
+    if (hour >= readyScenes[i][0]) return i;
+  }
+  return readyScenes.length - 1;
+}
+
+function prepareScene() {
+  const index = sceneForHour(Number(abuDhabiHour.format(new Date())));
+  if (index !== sceneIndex || sceneImage?.errorAt < Date.now() - 60000) {
+    sceneIndex = index;
+    const image = new Image();
+    image.onerror = () => { image.errorAt = Date.now(); };
+    image.src = "/media/skyline-" + (index + 1) + ".jpg";
+    sceneImage = image;
+  }
+}
+
+function displayScene() {
+  prepareScene();
+  const loaded = sceneImage.complete && sceneImage.naturalWidth > 0;
+  readyAlert.classList.toggle("has-scene", loaded);
+  readyAlert.style.backgroundImage = loaded ? 'url("' + sceneImage.src + '")' : "";
+  document.querySelector("#ready-location span").textContent = readyScenes[sceneIndex][1];
+}
+
+prepareScene();
+setInterval(prepareScene, 60000);
+
 async function showNextReadyAlert() {
   if (
     !readyChimeArmed ||
@@ -789,6 +830,7 @@ async function showNextReadyAlert() {
   readyAlertState.active = true;
   postponePromoForLiveUpdate();
 
+  displayScene();
   readyAlertPlate.textContent = String(entry.licensePlate || "Vehicle").trim();
   readyAlert.setAttribute("aria-hidden", "false");
   requestAnimationFrame(() => readyAlert.classList.add("is-visible"));
