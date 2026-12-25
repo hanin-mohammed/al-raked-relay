@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261006-health-v3";
+const RELAY_APP_VERSION = "20261225-voices-v1";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -174,6 +174,40 @@ let readyChime = null;
 let activeReadyChimeSource = null;
 let readySequencePlayers = null;
 let readySequenceIndex = 0;
+let timedVoiceIndex = 0;
+let useTimedVoice = false;
+const abuDhabiHour = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Dubai", hour: "2-digit", hourCycle: "h23",
+});
+
+function scheduledVoices(hour) {
+  if (hour >= 5 && hour < 12) return ["morning", "inshallah"];
+  if (hour < 5) return ["quiet", "night", "inshallah"];
+  if (hour < 18) return ["inshallah"];
+  if (hour === 18) return ["corniche", "city"];
+  if (hour < 22) return ["city", "inshallah"];
+  return ["night", "quiet", "inshallah"];
+}
+
+const timedPlayers = new Map();
+
+function nextReadyPlayer(players) {
+  useTimedVoice = !useTimedVoice;
+  if (useTimedVoice) {
+    const voices = scheduledVoices(Number(abuDhabiHour.format(new Date())));
+    const name = voices[timedVoiceIndex++ % voices.length];
+    if (!timedPlayers.has(name)) {
+      const voice = new Audio("/media/ready-" + name + ".mp3");
+      voice.volume = MASTER_AUDIO_VOLUME;
+      timedPlayers.set(name, voice);
+    }
+    const voice = timedPlayers.get(name);
+    if (!voice.error) return voice;
+  }
+  const player = players[readySequenceIndex];
+  readySequenceIndex = (readySequenceIndex + 1) % players.length;
+  return player;
+}
 let activeReadySequence = null;
 let activeReadySequenceFinish = null;
 let soundPromptTimer = null;
@@ -209,8 +243,7 @@ function playReadySequence() {
   }
 
   const players = ensureReadySequencePlayers();
-  const player = players[readySequenceIndex % players.length];
-  readySequenceIndex = (readySequenceIndex + 1) % players.length;
+  const player = nextReadyPlayer(players);
 
   if (activeReadySequenceFinish) activeReadySequenceFinish(false);
   activeReadySequence = player;
