@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-media-v6";
+const RELAY_APP_VERSION = "20261225-scenes-v7";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -822,12 +822,12 @@ function queueReadyAlert(entry, suppressChime = false) {
 
 const readyScenes = [
   [8, "Eastern Mangroves · Abu Dhabi"],
-  [9, "Al Bahr Towers · Al Saada Street"],
-  [10, "Louvre Abu Dhabi · Saadiyat Island"],
-  [16, "Zayed National Museum · Saadiyat Cultural District"],
-  [18, "Etihad Towers · West Corniche"],
-  [19, "Capital Gate · Al Rawdah"],
-  [21, "Sheikh Zayed Grand Mosque · Abu Dhabi"],
+  [10.5, "Al Bahr Towers · Al Saada Street"],
+  [13, "Louvre Abu Dhabi · Saadiyat Island"],
+  [15.5, "Zayed National Museum · Saadiyat Cultural District"],
+  [17.5, "Etihad Towers · West Corniche"],
+  [19.5, "Capital Gate · Al Rawdah"],
+  [21.5, "Sheikh Zayed Grand Mosque · Abu Dhabi"],
 ];
 let sceneImage;
 let sceneIndex = -1;
@@ -842,13 +842,13 @@ function sceneForHour(hour) {
 
 function prepareScene() {
   const now = new Date();
-  const hour = Number(abuDhabiHour.format(now));
+  const elapsed = now.getTime() % 3600000;
+  const hour = Number(abuDhabiHour.format(now)) + elapsed / 3600000;
   const index = sceneForHour(hour);
   if (index !== sceneIndex || !sceneImage) {
     clearTimeout(sceneTimer);
     const nextHour = readyScenes[index + 1]?.[0] ?? 24;
-    const elapsed = now.getTime() % 3600000;
-    sceneTimer = setTimeout(prepareScene, (nextHour - hour) * 3600000 - elapsed);
+    sceneTimer = setTimeout(prepareScene, Math.ceil((nextHour - hour) * 3600000));
     sceneIndex = index;
     if (index < 0) {
       sceneImage = null;
@@ -865,7 +865,7 @@ function prepareScene() {
       }
     };
     image.decoding = "async";
-    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-media-v6";
+    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-scenes-v7";
     sceneImage = image;
     image.decode?.().catch(() => {});
   }
