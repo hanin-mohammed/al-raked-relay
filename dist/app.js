@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-voices-v2";
+const RELAY_APP_VERSION = "20261229-audio1";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -175,39 +175,99 @@ let activeReadyChimeSource = null;
 let readySequencePlayers = null;
 let readySequenceIndex = 0;
 let timedVoiceIndex = 0;
-let useTimedVoice = false;
+const NORMALS_PER_SPECIAL = 5;
+const ROTATION_KEY = "relay-ready-rotation-v1";
+let normalCount = 0;
+try {
+  const saved = JSON.parse(localStorage.getItem(ROTATION_KEY));
+  if (saved && [saved.normalCount, saved.readySequenceIndex, saved.timedVoiceIndex]
+    .every(value => Number.isSafeInteger(value) && value >= 0)) {
+    normalCount = Math.min(saved.normalCount, NORMALS_PER_SPECIAL);
+    readySequenceIndex = saved.readySequenceIndex % READY_SEQUENCE_SRCS.length;
+    timedVoiceIndex = saved.timedVoiceIndex;
+  }
+} catch {
+  // The TV can still rotate in memory when storage is unavailable.
+}
+
+function saveRotation() {
+  try {
+    localStorage.setItem(ROTATION_KEY, JSON.stringify({ normalCount, readySequenceIndex, timedVoiceIndex }));
+  } catch {
+    // Storage failures must never interrupt an announcement.
+  }
+}
 const abuDhabiHour = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Dubai", hour: "2-digit", hourCycle: "h23",
 });
 
 function scheduledVoices(hour) {
-  if (hour >= 5 && hour < 12) return ["morning-en-ar", "inshallah"];
-  if (hour < 5) return ["quiet", "night", "inshallah"];
+  if (hour < 8) return [];
+  if (hour < 12) return ["morning-en-ar", "inshallah"];
   if (hour < 18) return ["inshallah"];
   if (hour === 18) return ["corniche", "city"];
-  if (hour < 22) return ["city", "inshallah"];
+  if (hour < 21) return ["city", "inshallah"];
   return ["night", "quiet", "inshallah"];
 }
 
 const timedPlayers = new Map();
 
-function nextReadyPlayer(players) {
-  useTimedVoice = !useTimedVoice;
-  if (useTimedVoice) {
-    const voices = scheduledVoices(Number(abuDhabiHour.format(new Date())));
-    const name = voices[timedVoiceIndex++ % voices.length];
+// Keep the complete announcement local before the TV begins playback.
+function prepareVoice(url) {
+  const player = new Audio();
+  player.preload = "auto";
+  player.volume = MASTER_AUDIO_VOLUME;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  const loaded = fetch(url, { signal: controller.signal, cache: "force-cache" })
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Voice HTTP " + response.status);
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("Empty voice file");
+      player.src = URL.createObjectURL(blob);
+      player.load();
+      return true;
+    })
+    .catch((error) => {
+      console.warn("Relay voice preload failed", url, error);
+      player.src = url;
+      return false;
+    })
+    .finally(() => clearTimeout(timer));
+  return { player, loaded };
+}
+
+function prepareTimedVoices() {
+  const voices = scheduledVoices(Number(abuDhabiHour.format(new Date())));
+  for (const name of voices) {
     if (!timedPlayers.has(name)) {
-      const voice = new Audio("/media/ready-" + name + ".mp3");
-      voice.volume = MASTER_AUDIO_VOLUME;
-      timedPlayers.set(name, voice);
+      timedPlayers.set(name, prepareVoice("/media/ready-" + name + ".mp3"));
     }
-    const voice = timedPlayers.get(name);
-    if (!voice.error) return voice;
+  }
+  return voices;
+}
+
+function nextReadyPlayer(players) {
+  if (normalCount >= NORMALS_PER_SPECIAL) {
+    const voices = prepareTimedVoices();
+    if (voices.length) {
+      const voice = timedPlayers.get(voices[timedVoiceIndex % voices.length]);
+      const matchesScene = voices[timedVoiceIndex % voices.length] !== "corniche" || readyAlert.dataset.corniche === "true";
+      if (matchesScene && !voice.player.error) {
+        timedVoiceIndex++;
+        normalCount = 0;
+        saveRotation();
+        return voice;
+      }
+    }
   }
   const player = players[readySequenceIndex];
   readySequenceIndex = (readySequenceIndex + 1) % players.length;
+  normalCount = Math.min(normalCount + 1, NORMALS_PER_SPECIAL);
+  saveRotation();
   return player;
 }
+
 let activeReadySequence = null;
 let activeReadySequenceFinish = null;
 let soundPromptTimer = null;
@@ -227,27 +287,37 @@ function ensureReadyChimePlayer() {
 
 function ensureReadySequencePlayers() {
   if (readySequencePlayers) return readySequencePlayers;
-  readySequencePlayers = READY_SEQUENCE_SRCS.map((source) => {
-    const player = new Audio(source);
-    player.preload = "auto";
-    player.volume = MASTER_AUDIO_VOLUME;
-    player.load();
-    return player;
-  });
+  readySequencePlayers = READY_SEQUENCE_SRCS.map(prepareVoice);
   return readySequencePlayers;
 }
 
-function playReadySequence() {
+async function playReadySequence() {
   if (!READY_CHIME_ENABLED || !readyChimeArmed || startupSoundActive) {
     return Promise.resolve(false);
   }
 
   const players = ensureReadySequencePlayers();
-  const player = nextReadyPlayer(players);
+  const selected = nextReadyPlayer(players);
+  let timer;
+  const local = await Promise.race([
+    selected.loaded,
+    new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1500); }),
+  ]);
+  clearTimeout(timer);
+  if (!readyChimeArmed || startupSoundActive) return false;
+  const fallback = players.find(({ player }) => player.src.startsWith("blob:") && !player.error);
+  const player = local && !selected.player.error ? selected.player : fallback?.player;
+  if (!player) {
+    if (!selected.player.src) return false;
+    return playAnnouncement(selected.player);
+  }
+  return playAnnouncement(player);
+}
 
+function playAnnouncement(player) {
   if (activeReadySequenceFinish) activeReadySequenceFinish(false);
   activeReadySequence = player;
-  player.currentTime = 0;
+  if (player.currentTime > 0) player.currentTime = 0;
 
   return new Promise((resolve) => {
     let settled = false;
@@ -388,6 +458,7 @@ function releaseStartupSoundLock() {
   startupSoundWatchdog = null;
   startupSoundActive = false;
   ensureReadyChimePlayer();
+  prepareTimedVoices();
   ensureReadySequencePlayers();
   readyChimeArmed = true;
   showNextReadyAlert();
@@ -438,6 +509,8 @@ function schedulePromo(delay = PROMO_INTERVAL_MS) {
 }
 
 function postponePromoForLiveUpdate() {
+  if (window.relaySeasonal?.blocksReady) return;
+  if (window.relaySeasonal?.busy) window.relaySeasonal.cancel("live-update");
   if (!promoState.running) return;
 
   window.clearTimeout(promoState.holdTimer);
@@ -565,6 +638,7 @@ function playVideoWhenReady(video) {
 }
 
 function startPromo() {
+  if (window.relaySeasonal?.busy || readyAlertState.active || readyAlertState.queue.length) { schedulePromo(20000); return; }
   if (promoState.running) return;
   if (document.visibilityState === "hidden") {
     schedulePromo();
@@ -775,7 +849,76 @@ function queueReadyAlert(entry, suppressChime = false) {
   showNextReadyAlert();
 }
 
+const readyScenes = [
+  [8, "Eastern Mangroves · Abu Dhabi"],
+  [10.5, "Al Bahr Towers · Al Saada Street"],
+  [13, "Louvre Abu Dhabi · Saadiyat Island"],
+  [15.5, "Zayed National Museum · Saadiyat Cultural District"],
+  [17.5, "Etihad Towers · West Corniche"],
+  [19.5, "Capital Gate · Al Rawdah"],
+  [21.5, "Sheikh Zayed Grand Mosque · Abu Dhabi"],
+];
+let sceneImage;
+let sceneIndex = -1;
+let sceneTimer;
+
+function sceneForHour(hour) {
+  for (let i = readyScenes.length - 1; i >= 0; i--) {
+    if (hour >= readyScenes[i][0]) return i;
+  }
+  return -1;
+}
+
+function prepareScene() {
+  const now = new Date();
+  const elapsed = now.getTime() % 3600000;
+  const hour = Number(abuDhabiHour.format(now)) + elapsed / 3600000;
+  const index = sceneForHour(hour);
+  if (index !== sceneIndex || !sceneImage) {
+    clearTimeout(sceneTimer);
+    const nextHour = readyScenes[index + 1]?.[0] ?? 24;
+    sceneTimer = setTimeout(prepareScene, Math.ceil((nextHour - hour) * 3600000));
+    sceneIndex = index;
+    if (index < 0) {
+      sceneImage = null;
+      return;
+    }
+    const image = new Image();
+    image.onerror = () => {
+      if (sceneImage === image) {
+        clearTimeout(sceneTimer);
+        sceneTimer = setTimeout(() => {
+          sceneImage = null;
+          prepareScene();
+        }, 60000);
+      }
+    };
+    image.decoding = "async";
+    image.src = "/media/skyline-" + (index + 1) + ".jpg?v=20261225-pair-v9";
+    sceneImage = image;
+    image.decode?.().catch(() => {});
+  }
+}
+
+function displayScene() {
+  prepareScene();
+  const loaded = !!sceneImage && sceneImage.complete && sceneImage.naturalWidth > 0;
+  readyAlert.classList.toggle("has-scene", loaded);
+  readyAlert.dataset.corniche = String(loaded && sceneIndex === 4);
+  readyAlert.querySelector(".ready-scene")?.remove();
+  if (loaded) {
+    sceneImage.alt = "";
+    sceneImage.className = "ready-scene";
+    readyAlert.prepend(sceneImage);
+  }
+  document.querySelector("#ready-location span").textContent = readyScenes[sceneIndex]?.[1] ?? "";
+}
+
+prepareScene();
+
+
 async function showNextReadyAlert() {
+  if (window.relaySeasonal?.blocksReady) return;
   if (
     !readyChimeArmed ||
     startupSoundActive ||
@@ -789,6 +932,7 @@ async function showNextReadyAlert() {
   readyAlertState.active = true;
   postponePromoForLiveUpdate();
 
+  displayScene();
   readyAlertPlate.textContent = String(entry.licensePlate || "Vehicle").trim();
   readyAlert.setAttribute("aria-hidden", "false");
   requestAnimationFrame(() => readyAlert.classList.add("is-visible"));
@@ -803,6 +947,8 @@ async function showNextReadyAlert() {
     readyAlert.classList.remove("is-visible");
     window.setTimeout(() => {
       readyAlert.setAttribute("aria-hidden", "true");
+      readyAlert.querySelector(".ready-scene")?.remove();
+      readyAlert.classList.remove("has-scene");
       readyAlertState.active = false;
       showNextReadyAlert();
     }, READY_ALERT_FADE_MS);
@@ -905,7 +1051,7 @@ function makeEntryNode(entry, isNew, pulseReady = false) {
   fillCell(node, ".entry-time", displayTime(entry.timestamp));
   fillScrollingCell(node, ".employee-cell", entry.employee);
   fillScrollingCell(node, ".service-cell", entry.service);
-  fillCell(node, ".price-value", entry.price);
+  updatePrice(node, entry.price);
 
   const ready = entryIsReady(entry);
   const statusCell = node.querySelector(".status-cell");
@@ -927,7 +1073,7 @@ function makeEntryNode(entry, isNew, pulseReady = false) {
     `${companyService ? "Abu Dhabi commercial" : displayedPlateStyle === "dubai" ? "Dubai" : "Abu Dhabi"} plate ${plate.code} ${plate.number}`,
   );
 
-  node.querySelector(".price-cell").dataset.free = String(entry.price).toLowerCase() === "free";
+
   return node;
 }
 
@@ -947,13 +1093,45 @@ function makePlaceholderNode(index) {
   return node;
 }
 
+function updatePrice(node, price) {
+  const value = String(price ?? "").trim() || "-";
+  const label = node.querySelector(".price-value");
+  if (label.textContent === value) return;
+  label.textContent = value;
+  node.querySelector(".price-cell").dataset.free = String(value.toLowerCase() === "free");
+}
+
+function sameRowExceptPrice(previous, next) {
+  return previous.id === next.id &&
+    previous.timestamp === next.timestamp &&
+    previous.employee === next.employee &&
+    previous.service === next.service &&
+    previous.licensePlate === next.licensePlate &&
+    previous.company === next.company &&
+    entryIsReady(previous) === entryIsReady(next);
+}
+
 function render(nextEntries, newEntryId = "", readyPulseIds = new Set()) {
+  const previousEntries = entries;
+  trackedEntries = nextEntries.slice(0, TRACKED_ENTRY_LIMIT);
+  entries = trackedEntries.slice(0, DISPLAY_ENTRY_LIMIT);
+
+  // Preserve running row animations and scrolling text during price checks.
+  if (!newEntryId && !readyPulseIds.size &&
+      entriesElement.children.length === DISPLAY_ENTRY_LIMIT &&
+      previousEntries.length === entries.length &&
+      entries.every((entry, index) => sameRowExceptPrice(previousEntries[index], entry))) {
+    entries.forEach((entry, index) => {
+      if (entry.price !== previousEntries[index].price) {
+        updatePrice(entriesElement.children[index], entry.price);
+      }
+    });
+    return;
+  }
+
   const previousPositions = new Map(
     Array.from(entriesElement.children).map((node) => [node.dataset.id, node.getBoundingClientRect()]),
   );
-
-  trackedEntries = nextEntries.slice(0, TRACKED_ENTRY_LIMIT);
-  entries = trackedEntries.slice(0, DISPLAY_ENTRY_LIMIT);
   const fragment = document.createDocumentFragment();
   entries.forEach((entry) => {
     fragment.append(
@@ -1113,7 +1291,7 @@ function recentAutomaticReloads(now = Date.now()) {
 function requestAutomaticReload(reason, deferUntil = Date.now() + 30_000) {
   if (pendingAutomaticReloadTimer !== null) return false;
 
-  if (readyAlertState.active && Date.now() < deferUntil) {
+  if (window.relaySeasonal?.blocksReady || (readyAlertState.active && Date.now() < deferUntil)) {
     pendingAutomaticReloadTimer = window.setTimeout(() => {
       pendingAutomaticReloadTimer = null;
       requestAutomaticReload(reason, deferUntil);
@@ -1738,3 +1916,35 @@ if (useFirebase) {
 updateClock();
 window.setInterval(updateClock, 1000);
 initPromoPlayer();
+
+
+// Seasonal overlays share the existing Ready queue. Never publish preview rows.
+let seasonalTimer=null;
+let seasonalRotation=0;
+function scheduleSeasonal(delay=window.RELAY_COUNTDOWNS.intervalMs) {
+  clearTimeout(seasonalTimer);
+  if (!window.RELAY_COUNTDOWNS.enabled || !window.relaySeasonal?.eligible().length) return;
+  seasonalTimer=setTimeout(async()=>{
+    const events=window.relaySeasonal.eligible();
+    if(!events.length)return;
+    const chosen=events[seasonalRotation%events.length];
+    const shown=await window.relaySeasonal.show(chosen.id);
+    if(shown)seasonalRotation++;
+    else scheduleSeasonal(20000);
+  },delay);
+}
+window.relaySeasonal=window.createRelayCountdown(window.RELAY_COUNTDOWNS,{
+  volume:MASTER_AUDIO_VOLUME,
+  canStart:()=>document.visibilityState==='visible' && !promoState.running &&
+    !readyAlertState.active && !readyAlertState.queue.length && !startupSoundActive,
+  onStart:()=>clearTimeout(promoState.intervalTimer),
+  onFinish:()=>{
+    if(!document.hidden)showNextReadyAlert();
+    schedulePromo(20000);
+    scheduleSeasonal();
+  }
+});
+scheduleSeasonal();
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){showNextReadyAlert();scheduleSeasonal();}
+});

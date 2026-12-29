@@ -1,0 +1,167 @@
+@font-face {
+  font-family: 'Relay Inter';
+  src: url('preview-assets/fonts/InterVariable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Relay Naskh';
+  src: url('preview-assets/fonts/NotoNaskhArabic-Arabic.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+
+@font-face {
+  font-family: 'Relay Naskh';
+  src: url('preview-assets/fonts/NotoNaskhArabic-Latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+.countdown {
+  --countdown-ivory: #fffaf0;
+  --countdown-gold: #efd5a9;
+  --countdown-label: #f1e8d9;
+  --countdown-digits-size: 8.6vw;
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  overflow: hidden;
+  background: #071522;
+  contain: layout paint style;
+  color: var(--countdown-ivory);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  font-family: 'Relay Inter', Arial, sans-serif;
+  font-optical-sizing: auto;
+  font-synthesis: none;
+  transition: opacity 300ms ease, visibility 0s linear 300ms;
+}
+
+.countdown.is-visible { visibility: visible; opacity: 1; transition: opacity 600ms cubic-bezier(.22,.61,.36,1); }
+
+.countdown-background, .countdown-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.countdown-shade { background: radial-gradient(ellipse at 50% 46%, rgba(2, 10, 20, .22), rgba(2, 10, 20, 0) 72%); }
+
+.countdown-brand {
+  position: absolute;
+  top: 8.2vh;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .7vw;
+  color: var(--countdown-label);
+  font-size: .98vw;
+  font-weight: 550;
+  line-height: 1.3;
+  letter-spacing: .12em;
+  white-space: nowrap;
+}
+.countdown-brand img { width: 1.9vw; height: 1.9vw; object-fit: contain; }
+
+.countdown-content {
+  position: absolute;
+  top: 21.5vh;
+  left: 16%;
+  width: 68%;
+  text-align: center;
+  text-shadow: 0 2px 10px #0003;
+}
+.countdown-content p, .countdown-content h2 { margin: 0; }
+
+.countdown-arabic, .countdown-unit small, .countdown-date-arabic {
+  font-family: 'Relay Naskh', Alexandria, serif;
+  letter-spacing: normal;
+  font-kerning: normal;
+  font-feature-settings: 'rlig' 1, 'calt' 1, 'liga' 1;
+}
+.countdown-arabic { font-size: 3.25vw; font-weight: 500; line-height: 1.35; color: var(--countdown-gold); }
+.countdown-content h2 { margin-top: .3vh; font-size: 3.15vw; font-weight: 500; line-height: 1.2; letter-spacing: -.035em; white-space: nowrap; }
+
+.countdown-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 84%; margin: 3.5vh auto 0; column-gap: 1.8vw; }
+.countdown-unit { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.countdown-unit:not(:last-child)::after { content: ':'; position: absolute; right: -1.34vw; top: 2.35vw; font-size: 2.8vw; line-height: 1; font-weight: 400; color: #d9bc8e99; }
+.countdown-unit strong { display: block; font-size: var(--countdown-digits-size); font-weight: 450; line-height: 1.05; font-variant-numeric: lining-nums tabular-nums; font-feature-settings: 'tnum' 1, 'zero' 0; letter-spacing: -.045em; white-space: nowrap; }
+.countdown-unit strong[data-digits="3"] { font-size: calc(var(--countdown-digits-size) * .76); line-height: calc(1.05 / .76); }
+.countdown-unit strong[data-digits="4"] { font-size: calc(var(--countdown-digits-size) * .58); line-height: calc(1.05 / .58); }
+.countdown-unit span { margin-top: 1.55vh; font-size: 1.02vw; font-weight: 500; line-height: 1.4; letter-spacing: .13em; color: var(--countdown-label); }
+.countdown-unit small { margin-top: .35vh; font-size: 1.5vw; font-weight: 500; line-height: 1.4; color: var(--countdown-label); }
+.countdown-date { margin-top: 3.5vh !important; font-size: 1.3vw; font-weight: 500; line-height: 1.4; letter-spacing: .005em; color: var(--countdown-gold); }
+.countdown-date-arabic { margin-top: .35vh !important; font-size: 1.6vw; font-weight: 500; line-height: 1.5; color: var(--countdown-gold); }
+@media (prefers-reduced-motion: reduce) { .countdown { transition: none !important; } }
+
+/* Static foreground atmosphere: one decoded asset reused twice per scene. */
+.countdown-background { z-index: 0; }
+.countdown-shade { z-index: 1; }
+.countdown-brand, .countdown-content { z-index: 2; }
+.countdown-atmosphere {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 25%, #000 31%, #000 51%, transparent 57%);
+  mask-image: linear-gradient(to bottom, transparent 25%, #000 31%, #000 51%, transparent 57%);
+}
+.countdown-cloud {
+  position: absolute;
+  object-fit: contain;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 15%, #000 85%, transparent);
+}
+.countdown-cloud-main { width: 80vw; height: 26.67vw; left: 8vw; top: 8vh; opacity: .32; }
+.countdown-cloud-low { width: 52vw; height: 17.34vw; left: 40vw; top: 27vh; opacity: .23; transform: scaleX(-1); }
+.countdown[data-event="new-year"] .countdown-cloud-main { top: 9vh; opacity: .28; }
+
+/* Background-coloured edge illumination suggests atmospheric depth. */
+.countdown { --sky-wrap: #a4c4ee28; --sky-bottom: #cfdfef; }
+.countdown[data-event="new-year"] { --sky-wrap: #f0ca8726; --sky-bottom: #e1d2b9; }
+.countdown-content { text-shadow: 0 0 .12vw var(--sky-wrap), 0 0 .42vw var(--sky-wrap); }
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .countdown-unit strong, .countdown-content h2 {
+    background: linear-gradient(to bottom, #fffaf0 12%, #f9f6ef 65%, var(--sky-bottom));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+.countdown-unit span, .countdown-unit small,
+.countdown-date, .countdown-date-arabic { position: relative; z-index: 4; }
+.countdown-volume {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.countdown-cloud-volume {
+  position: absolute;
+  left: 64vw;
+  top: 42vh;
+  width: 27vw;
+  height: 18vw;
+  object-fit: contain;
+  opacity: 1;
+}
+.countdown[data-event="new-year"] .countdown-cloud-volume { left: 41vw; top: 27.5vh; width: 44vw; height: 24.75vw; opacity: 1; }
+.countdown[data-event="ramadan"] .countdown-cloud-volume { top: 40vh; }
+.countdown[data-event="ramadan"] .countdown-cloud-main { opacity: .18; }
+.countdown[data-event="ramadan"] .countdown-cloud-low { opacity: .12; }
+.countdown.is-visible.is-ending { opacity: 0; transition: opacity 300ms linear; }
+.preview-controls { position:fixed;z-index:4000;right:24px;bottom:24px;display:flex;gap:10px;font-family:Arial,sans-serif; }
+.preview-controls button { border:1px solid #ffffff55;border-radius:10px;padding:12px 18px;background:#132239;color:#fff;font-size:16px;cursor:pointer; }
+.preview-controls[hidden] { display:none; }

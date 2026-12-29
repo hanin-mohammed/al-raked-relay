@@ -14,6 +14,9 @@ const entries = [];
 const clients = new Set();
 
 const contentTypes = {
+  ".m4a": "audio/mp4",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",

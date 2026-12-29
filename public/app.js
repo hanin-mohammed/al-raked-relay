@@ -37,7 +37,7 @@ const READY_SEQUENCE_SRCS = [
 const READY_SEQUENCE_MAX_MS = 20_000;
 const READY_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 const READY_EVENT_STORAGE_KEY = "al-raked-seen-ready-events-v1";
-const RELAY_APP_VERSION = "20261225-pair-v9";
+const RELAY_APP_VERSION = "20261229-audio1";
 const RELAY_LOAD_ID = typeof globalThis.crypto?.randomUUID === "function"
   ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -509,6 +509,8 @@ function schedulePromo(delay = PROMO_INTERVAL_MS) {
 }
 
 function postponePromoForLiveUpdate() {
+  if (window.relaySeasonal?.blocksReady) return;
+  if (window.relaySeasonal?.busy) window.relaySeasonal.cancel("live-update");
   if (!promoState.running) return;
 
   window.clearTimeout(promoState.holdTimer);
@@ -636,6 +638,7 @@ function playVideoWhenReady(video) {
 }
 
 function startPromo() {
+  if (window.relaySeasonal?.busy || readyAlertState.active || readyAlertState.queue.length) { schedulePromo(20000); return; }
   if (promoState.running) return;
   if (document.visibilityState === "hidden") {
     schedulePromo();
@@ -915,6 +918,7 @@ prepareScene();
 
 
 async function showNextReadyAlert() {
+  if (window.relaySeasonal?.blocksReady) return;
   if (
     !readyChimeArmed ||
     startupSoundActive ||
@@ -1287,7 +1291,7 @@ function recentAutomaticReloads(now = Date.now()) {
 function requestAutomaticReload(reason, deferUntil = Date.now() + 30_000) {
   if (pendingAutomaticReloadTimer !== null) return false;
 
-  if (readyAlertState.active && Date.now() < deferUntil) {
+  if (window.relaySeasonal?.blocksReady || (readyAlertState.active && Date.now() < deferUntil)) {
     pendingAutomaticReloadTimer = window.setTimeout(() => {
       pendingAutomaticReloadTimer = null;
       requestAutomaticReload(reason, deferUntil);
@@ -1912,3 +1916,35 @@ if (useFirebase) {
 updateClock();
 window.setInterval(updateClock, 1000);
 initPromoPlayer();
+
+
+// Seasonal overlays share the existing Ready queue. Never publish preview rows.
+let seasonalTimer=null;
+let seasonalRotation=0;
+function scheduleSeasonal(delay=window.RELAY_COUNTDOWNS.intervalMs) {
+  clearTimeout(seasonalTimer);
+  if (!window.RELAY_COUNTDOWNS.enabled || !window.relaySeasonal?.eligible().length) return;
+  seasonalTimer=setTimeout(async()=>{
+    const events=window.relaySeasonal.eligible();
+    if(!events.length)return;
+    const chosen=events[seasonalRotation%events.length];
+    const shown=await window.relaySeasonal.show(chosen.id);
+    if(shown)seasonalRotation++;
+    else scheduleSeasonal(20000);
+  },delay);
+}
+window.relaySeasonal=window.createRelayCountdown(window.RELAY_COUNTDOWNS,{
+  volume:MASTER_AUDIO_VOLUME,
+  canStart:()=>document.visibilityState==='visible' && !promoState.running &&
+    !readyAlertState.active && !readyAlertState.queue.length && !startupSoundActive,
+  onStart:()=>clearTimeout(promoState.intervalTimer),
+  onFinish:()=>{
+    if(!document.hidden)showNextReadyAlert();
+    schedulePromo(20000);
+    scheduleSeasonal();
+  }
+});
+scheduleSeasonal();
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){showNextReadyAlert();scheduleSeasonal();}
+});
