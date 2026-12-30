@@ -20,7 +20,7 @@ window.RELAY_COUNTDOWNS = {
     },
     {
       id: 'ramadan',
-      audio: 'audio/ramadan-20s.m4a',
+      audio: 'audio/ramadan-oud-20s-v2.m4a',
       audioIntervalMs: 3600000,
       durationMs: 20000,
       target: '2027-02-08T00:00:00+04:00',
